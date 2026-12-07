@@ -3,6 +3,7 @@ import math
 import os
 import random
 from ursina import *
+from direct.actor.Actor import Actor
 
 app = Ursina(title="Middle-earth: Rise to War 3D", borderless=False)
 
@@ -17,7 +18,7 @@ class GameState:
         self.max_tiles = 8
         self.owned_coords = [(0, 0)]
         self.ai_coords = [(8, 8)]
-        
+
         self.roster = {"Aragorn": DB["commanders"]["Aragorn"].copy()}
         self.active_cmd_name = "Aragorn"
         self.army = {"Guard_of_the_Tower": 500, "Swan_Knight": 250, "Ranger_of_Ithilien": 250}
@@ -36,7 +37,7 @@ tiles = {}
 water_tiles = []
 squad_entities = []
 
-# --- ASSET HELPERS (SAFE FALLBACKS IF NOT UPLOADED YET) ---
+# --- ASSET HELPERS ---
 def get_texture_if_uploaded(rel_path):
     if rel_path and os.path.exists(os.path.join("assets", rel_path)):
         return rel_path
@@ -51,6 +52,71 @@ def play_sfx(rel_path):
     if os.path.exists(os.path.join("assets", rel_path)):
         Audio(rel_path, autoplay=True, volume=0.6)
 
+# --- SKELETAL RIGGED UNIT (.glb ACTOR + FALLBACK) ---
+class RiggedUnit(Entity):
+    def __init__(self, parent, glb_rel_path, pos=(0, 0, 0), scale=0.16, rot=(0, 0, 0), fallback_fn=None):
+        super().__init__(parent=parent, position=pos, rotation=rot)
+        self.actor = None
+        self.static_mesh = None
+        self.current_anim = None
+        self.anim_names = {}
+
+        full_path = os.path.join("assets", glb_rel_path) if glb_rel_path else ""
+        if glb_rel_path and os.path.exists(full_path):
+            try:
+                self.actor = Actor(full_path)
+                self.actor.reparent_to(self)
+                self.actor.set_scale(scale)
+                self.actor.set_h(180)
+
+                available_clips = self.actor.getAnimNames()
+                for clip in available_clips:
+                    low = clip.lower()
+                    if "idle" in low or "stand" in low:
+                        self.anim_names["idle"] = clip
+                    elif "walk" in low or "run" in low or "march" in low:
+                        self.anim_names["walk"] = clip
+                    elif "attack" in low or "slash" in low or "hit" in low or "swing" in low:
+                        self.anim_names["attack"] = clip
+
+                if available_clips and "idle" not in self.anim_names:
+                    self.anim_names["idle"] = available_clips[0]
+
+                self.play_state("idle")
+                return
+            except Exception:
+                self.actor = None
+
+        if glb_rel_path and os.path.exists(full_path):
+            self.static_mesh = Entity(parent=self, model=glb_rel_path, scale=scale)
+        elif fallback_fn:
+            self.static_mesh = fallback_fn(self)
+
+    def play_state(self, state_key, loop=True):
+        if not self.actor or state_key not in self.anim_names:
+            return
+        clip = self.anim_names[state_key]
+        if self.current_anim == clip and loop:
+            return
+        self.current_anim = clip
+        if loop:
+            self.actor.loop(clip)
+        else:
+            self.actor.play(clip)
+
+    def trigger_attack(self):
+        if self.actor and "attack" in self.anim_names:
+            self.play_state("attack", loop=False)
+            invoke(lambda: self.play_state("idle", loop=True), delay=0.9)
+
+    def update_motion(self, t, idx, is_marching):
+        if self.actor:
+            if self.current_anim != self.anim_names.get("attack"):
+                self.play_state("walk" if is_marching else "idle", loop=True)
+        elif self.static_mesh:
+            self.static_mesh.y = abs(math.sin(t * 14 + idx)) * 0.045 if is_marching else 0
+            self.static_mesh.rotation_z = math.sin(t * 14 + idx) * 4 if is_marching else 0
+
 # --- REALISTIC LIGHTING & ATMOSPHERE ---
 Sky(color=color.rgb(145, 175, 210))
 scene.fog_color = color.rgb(175, 185, 198)
@@ -61,13 +127,13 @@ sun.look_at(Vec3(1.4, -1.6, 1.0))
 AmbientLight(color=color.rgba(145, 150, 165, 0.8))
 
 BIOME_VISUALS = {
-    "Gondor_Plains": {"tex": "textures/grass_albedo.jpg",   "tint": color.rgb(215, 225, 185)},
-    "Mirkwood":      {"tex": "textures/forest_floor.jpg",   "tint": color.rgb(150, 175, 150)},
-    "White_Mtns":    {"tex": "textures/rock_cliff.jpg",     "tint": color.rgb(215, 220, 225)},
-    "Mordor_Ash":    {"tex": "textures/volcanic_ash.jpg",   "tint": color.rgb(180, 165, 165)},
-    "Iron_Hills":    {"tex": "textures/rock_cliff.jpg",     "tint": color.rgb(165, 180, 195)},
-    "River_Anduin":  {"tex": "textures/water_ripples.jpg",  "tint": color.rgb(140, 195, 245)},
-    "Landmark":      {"tex": "textures/stone_cobble.jpg",   "tint": color.rgb(230, 228, 220)}
+    "Gondor_Plains": {"tex": "textures/grass_albedo.png",  "tint": color.rgb(215, 225, 185)},
+    "Mirkwood":      {"tex": "textures/forest_floor.png",  "tint": color.rgb(150, 175, 150)},
+    "White_Mtns":    {"tex": "textures/rock_cliff.png",    "tint": color.rgb(215, 220, 225)},
+    "Mordor_Ash":    {"tex": "textures/volcanic_ash.png",  "tint": color.rgb(180, 165, 165)},
+    "Iron_Hills":    {"tex": "textures/rock_cliff.png",    "tint": color.rgb(165, 180, 195)},
+    "River_Anduin":  {"tex": "textures/water_ripples.png", "tint": color.rgb(140, 195, 245)},
+    "Landmark":      {"tex": "textures/stone_cobble.png",  "tint": color.rgb(230, 228, 220)}
 }
 
 LANDMARKS = {
@@ -228,15 +294,15 @@ class HexTile(Button):
 
     def _spawn_orc(self, inv_h):
         if not self.garrison_entity:
-            self.garrison_entity = spawn_uploaded_or_fallback(
+            self.garrison_entity = RiggedUnit(
                 parent=self,
                 glb_rel_path="models/orc.glb",
                 pos=(0.16, 0.5, -0.14),
-                scale=(0.15, 0.15 * inv_h, 0.15),
+                scale=0.15,
                 rot=(0, 180, 0),
-                fallback_fn=lambda: Entity(
-                    parent=self, model='cube', scale=(0.1, 0.24 * inv_h, 0.1),
-                    position=(0.16, 0.5 + 0.12 * inv_h, -0.14), color=color.rgb(75, 85, 60)
+                fallback_fn=lambda p: Entity(
+                    parent=p, model='cube', scale=(0.1, 0.24 * inv_h, 0.1),
+                    position=(0, 0.12 * inv_h, 0), color=color.rgb(75, 85, 60)
                 )
             )
 
@@ -244,6 +310,8 @@ class HexTile(Button):
         self.owner = new_owner
         self.border.color = self._get_border_color()
         if new_owner == "Player" and self.garrison_entity:
+            if self.garrison_entity.actor:
+                self.garrison_entity.actor.cleanup()
             destroy(self.garrison_entity)
             self.garrison_entity = None
         elif new_owner == "Mordor":
@@ -273,9 +341,9 @@ class HexTile(Button):
         update_ui(f"Hex ({self.r},{self.c}) [{self.owner}]{fort_tag} | {title} | Garrison: {self.defenders} ({self.enemy_type})")
 
 def build_world():
-    ground_tex = get_texture_if_uploaded("textures/grass_albedo.jpg")
+    ground_tex = get_texture_if_uploaded("textures/grass_albedo.png")
     Entity(model='plane', texture=ground_tex, texture_scale=(20, 20), scale=(40, 1, 40), position=(4.5, 0.02, 4.5), color=color.rgb(55, 75, 55))
-    
+
     river_coords = {(2, 4), (3, 4), (4, 3), (5, 2), (5, 1), (3, 2), (2, 1)}
     res_types = ["Grain", "Stone", "Wood", "Ore"]
 
@@ -293,41 +361,37 @@ army_group = Entity(position=(start_x, 0.72, start_z))
 
 def rebuild_squad_models():
     for ent in squad_entities:
+        if ent.actor:
+            ent.actor.cleanup()
         destroy(ent)
     squad_entities.clear()
 
-    # 1. Active Commander (.glb per hero)
     cmd_glb = COMMANDER_MODELS.get(state.active_cmd_name, "models/aragorn.glb")
-    hero = spawn_uploaded_or_fallback(
+    hero = RiggedUnit(
         parent=army_group,
         glb_rel_path=cmd_glb,
         pos=(0, 0, 0.14),
         scale=0.18,
-        rot=(0, 0, 0),
-        fallback_fn=lambda: Entity(parent=army_group, model='cone', scale=(0.18, 0.42, 0.18), position=(0, 0.21, 0.14), color=color.gold)
+        fallback_fn=lambda p: Entity(parent=p, model='cone', scale=(0.18, 0.42, 0.18), position=(0, 0.21, 0), color=color.gold)
     )
     squad_entities.append(hero)
 
-    # 2. Mounted Swan Knights (Flanking Left & Right)
     for sx in [-0.22, 0.22]:
-        knight = spawn_uploaded_or_fallback(
+        knight = RiggedUnit(
             parent=army_group,
             glb_rel_path="models/swan_knight.glb",
             pos=(sx, 0, -0.06),
             scale=0.16,
-            rot=(0, 0, 0),
-            fallback_fn=lambda: Entity(parent=army_group, model='cube', scale=(0.11, 0.28, 0.18), position=(sx, 0.14, -0.06), color=color.rgb(210, 220, 235))
+            fallback_fn=lambda p: Entity(parent=p, model='cube', scale=(0.11, 0.28, 0.18), position=(0, 0.14, 0), color=color.rgb(210, 220, 235))
         )
         squad_entities.append(knight)
 
-    # 3. Ranger of Ithilien (Rear Guard)
-    ranger = spawn_uploaded_or_fallback(
+    ranger = RiggedUnit(
         parent=army_group,
         glb_rel_path="models/ranger.glb",
         pos=(0, 0, -0.24),
         scale=0.15,
-        rot=(0, 0, 0),
-        fallback_fn=lambda: Entity(parent=army_group, model='cube', scale=(0.1, 0.24, 0.1), position=(0, 0.12, -0.24), color=color.rgb(55, 85, 55))
+        fallback_fn=lambda p: Entity(parent=p, model='cube', scale=(0.1, 0.24, 0.1), position=(0, 0.12, 0), color=color.rgb(55, 85, 55))
     )
     squad_entities.append(ranger)
 
@@ -343,14 +407,8 @@ def update():
             wt.texture_offset += Vec2(time.dt * 0.08, time.dt * 0.04)
         wt.y = 0.07 + math.sin(t * 2.5 + wt.r + wt.c) * 0.006
 
-    # Stride bobbing animation when marching
-    for idx, ent in enumerate(squad_entities):
-        if state.is_marching:
-            ent.y = abs(math.sin(t * 14 + idx)) * 0.045
-            ent.rotation_z = math.sin(t * 14 + idx) * 4
-        else:
-            ent.y = 0
-            ent.rotation_z = 0
+    for idx, unit in enumerate(squad_entities):
+        unit.update_motion(t, idx, state.is_marching)
 
     state.ai_timer += time.dt
     if state.ai_timer >= 14.0:
@@ -388,12 +446,13 @@ def march_attack():
 
     state.resources["grain"] -= 100
     play_sfx("audio/march_horn.wav")
-    
+
     tx, tz = hex_to_world(t.r, t.c)
     army_group.look_at(Vec3(tx, army_group.y, tz))
     state.is_marching = True
     army_group.animate_position((tx, t.scale_y, tz), duration=0.85, curve=curve.in_out_quad)
     invoke(finish_march, delay=0.85)
+    invoke(lambda: [u.trigger_attack() for u in squad_entities], delay=0.75)
     invoke(lambda: play_sfx("audio/sword_clash.wav"), delay=0.75)
 
     enemy_hp = t.defenders * 12
@@ -522,7 +581,7 @@ def collect_yield():
         state.resources[res_key] += int(t.yield_amt * (grain_mult if res_key == "grain" else 1.0))
     update_ui("Collected resource production across Middle-earth!")
 
-# --- HUD WITH UPLOADED RESOURCE ICONS ---
+# --- HUD WITH RESOURCE ICONS ---
 hud_bg = Entity(parent=camera.ui, model='quad', scale=(1.8, 0.11), position=(0, 0.45), color=color.rgba(18, 22, 28, 215))
 
 for idx, res_name in enumerate(["grain", "stone", "wood", "ore"]):
@@ -531,7 +590,7 @@ for idx, res_name in enumerate(["grain", "stone", "wood", "ore"]):
         Entity(parent=camera.ui, model='quad', texture=icon_tex, scale=0.025, position=(-0.87 + idx * 0.21, 0.472))
 
 status_text = Text(text="", position=(-0.85, 0.48), scale=0.82, color=color.rgb(235, 220, 185))
-action_log = Text(text="Drop .glb models, .jpg textures, .png icons, and .wav sounds into assets/!", position=(-0.86, -0.44), scale=0.8, color=color.rgb(245, 205, 95), background=True)
+action_log = Text(text="Click any hex to inspect. Right-click + drag to rotate camera.", position=(-0.86, -0.44), scale=0.8, color=color.rgb(245, 205, 95), background=True)
 
 buttons = [
     ("1. March & Attack", color.rgb(145, 45, 45), march_attack),

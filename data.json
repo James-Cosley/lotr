@@ -1,0 +1,66 @@
+{
+  "commanders": {
+    "Aragorn": {
+      "title": "Strider",
+      "level": 1,
+      "xp": 0,
+      "attack": 50,
+      "defense": 45,
+      "skill_name": "Anduril's Flame",
+      "skill_mult": 1.8,
+      "weapon_lv": 1,
+      "armor_lv": 1
+    },
+    "Legolas": {
+      "title": "Prince of Mirkwood",
+      "level": 1,
+      "xp": 0,
+      "attack": 65,
+      "defense": 30,
+      "skill_name": "Arrow Storm",
+      "skill_mult": 2.1,
+      "weapon_lv": 1,
+      "armor_lv": 1
+    },
+    "Gimli": {
+      "title": "Son of Gloin",
+      "level": 1,
+      "xp": 0,
+      "attack": 45,
+      "defense": 65,
+      "skill_name": "Dwarven Cleave",
+      "skill_mult": 1.7,
+      "weapon_lv": 1,
+      "armor_lv": 1
+    }
+  },
+  "units": {
+    "Guard_of_the_Tower": {
+      "type": "Infantry",
+      "counters": "Cavalry",
+      "hp": 14,
+      "dmg": 4,
+      "cost": {"grain": 15, "wood": 10, "ore": 15}
+    },
+    "Swan_Knight": {
+      "type": "Cavalry",
+      "counters": "Ranged",
+      "hp": 18,
+      "dmg": 6,
+      "cost": {"grain": 25, "wood": 10, "ore": 20}
+    },
+    "Ranger_of_Ithilien": {
+      "type": "Ranged",
+      "counters": "Infantry",
+      "hp": 10,
+      "dmg": 7,
+      "cost": {"grain": 12, "wood": 25, "ore": 8}
+    }
+  },
+  "tile_tiers": {
+    "1": {"power": 30, "yield": 200, "defenders": 250, "enemy_type": "Infantry"},
+    "2": {"power": 60, "yield": 450, "defenders": 600, "enemy_type": "Cavalry"},
+    "3": {"power": 130, "yield": 950, "defenders": 1400, "enemy_type": "Ranged"},
+    "4": {"power": 200, "yield": 1800, "defenders": 3000, "enemy_type": "Infantry"}
+  }
+}
